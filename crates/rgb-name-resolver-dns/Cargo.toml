@@ -1,0 +1,27 @@
+[package]
+name = "rgb-name-resolver-dns"
+description = "BIP 353 name resolution and local DNSSEC proof verification for rgb-name-resolver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+rgb-name-resolver-core.workspace = true
+dnssec-prover = { workspace = true, features = ["validation", "std", "tokio"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time", "rt"] }
+reqwest = { workspace = true, optional = true }
+
+[features]
+default = ["tcp"]
+tcp = []
+doh = ["dep:reqwest"]
+mock = []
+
+[dev-dependencies]
+hex = "0.4"
+
+[lints]
+workspace = true

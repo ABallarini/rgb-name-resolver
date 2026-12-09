@@ -1,0 +1,30 @@
+[package]
+name = "rgb-name-resolver"
+description = "Client-side resolver for RGB payment instructions: BIP 353 names, BIP 321 URIs and raw RGB invoices. Inspired by rgb-name-service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["rgb", "bitcoin", "bip353", "bip321", "dnssec"]
+categories = ["cryptography::cryptocurrencies", "network-programming"]
+
+[dependencies]
+rgb-name-resolver-core.workspace = true
+rgb-name-resolver-record.workspace = true
+rgb-name-resolver-dns = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+
+[features]
+default = ["dns"]
+dns = ["dep:rgb-name-resolver-dns"]
+doh = ["dns", "rgb-name-resolver-dns/doh"]
+mock = ["dns", "rgb-name-resolver-dns/mock"]
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[lints]
+workspace = true

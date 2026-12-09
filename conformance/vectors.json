@@ -1,0 +1,80 @@
+{
+  "detect": [
+    { "input": "bitcoin:?rgb=rgb%3Ax", "expected": "bip321_uri" },
+    { "input": "BITCOIN:?rgb=rgb%3Ax", "expected": "bip321_uri" },
+    { "input": "rgb:~/~/~/utxob:x", "expected": "rgb_invoice" },
+    { "input": "alice@example.com", "expected": "bip353" },
+    { "input": "₿alice@example.com", "expected": "bip353" },
+    { "input": "lnbc1abc", "expected": "unsupported" },
+    { "input": "hello", "expected": "unsupported" },
+    { "input": "", "expected": "invalid" }
+  ],
+  "names": [
+    {
+      "input": "alice@example.com",
+      "dns_name": "alice.user._bitcoin-payment.example.com."
+    },
+    {
+      "input": "₿alice@example.com",
+      "dns_name": "alice.user._bitcoin-payment.example.com."
+    },
+    {
+      "input": "override.x_domain_cname_wild@dnssec_proof_tests.bitcoin.ninja",
+      "dns_name": "override.x_domain_cname_wild.user._bitcoin-payment.dnssec_proof_tests.bitcoin.ninja."
+    },
+    { "input": "alice@", "error": "invalid_name" },
+    { "input": "alice", "error": "invalid_name" },
+    { "input": "alice@exämple.com", "error": "unsupported_idn" },
+    { "input": "a..b@example.com", "error": "invalid_name" }
+  ],
+  "bip321": [
+    {
+      "input": "bitcoin:?lno=lno1x",
+      "ok": true,
+      "params": 1,
+      "rgb": null
+    },
+    {
+      "input": "bitcoin:bc1qztwy6xen3zdtt7z0vrgapmjtfz8acjkfp5fp7l?amount=0.001&sp=sp1qsilent",
+      "ok": true,
+      "params": 1,
+      "rgb": null
+    },
+    {
+      "input": "bitcoin:?rgb=rgb%3A%2F%2F%2Futxob%3Ax",
+      "ok": true,
+      "params": 0,
+      "rgb": "rgb:///utxob:x"
+    },
+    {
+      "input": "bitcoin:?foo=bar&foo=baz&lno=lno1x",
+      "ok": true,
+      "params": 3,
+      "rgb": null
+    },
+    {
+      "input": "bitcoin:?RGB=rgb%3Ax&req-lno=lno1x",
+      "ok": true,
+      "params": 1,
+      "rgb": "rgb:x"
+    },
+    {
+      "input": "bitcoin:?rgb=rgb%3Ax&rgb=rgb%3Ay",
+      "error": "duplicate_rgb_param"
+    },
+    {
+      "input": "bitcoin:?req-foo=bar",
+      "error": "unsupported_required_param"
+    },
+    {
+      "input": "bitcoin:?label=a&label=b",
+      "error": "invalid_uri"
+    },
+    {
+      "input": "bitcoin:?rgb=rgb%ZZ",
+      "error": "invalid_uri"
+    },
+    { "input": "bitcoin:", "error": "invalid_uri" },
+    { "input": "bitcoin:?foo=bar", "ok": true, "params": 1, "rgb": null }
+  ]
+}

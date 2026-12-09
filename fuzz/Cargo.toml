@@ -1,0 +1,20 @@
+[package]
+name = "rgb-name-resolver-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rgb-name-resolver-core = { path = "../crates/rgb-name-resolver-core" }
+
+[[bin]]
+name = "parse_bip321"
+path = "fuzz_targets/parse_bip321.rs"
+test = false
+doc = false
+
+[workspace]

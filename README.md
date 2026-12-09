@@ -1,0 +1,116 @@
+# rgb-name-resolver
+
+Client-side resolver for RGB payment instructions: BIP 353 names, BIP 321 URIs
+and raw RGB invoices. Inspired by rgb-name-service.
+
+Status: implemented; tests passing locally. Not published.
+
+## What it does
+
+One input string in, one verified and policy-checked resolution out, regardless
+of which provider published it.
+
+```mermaid
+flowchart LR
+  IN["input string"] --> DET{"detect()"}
+  DET -->|"bitcoin:"| U["BIP 321 URI parser<br/>core"]
+  DET -->|"rgb:"| R["RGB invoice parser<br/>core"]
+  DET -->|"user@domain"| D["BIP 353 resolution<br/>dns"]
+  D -->|"DNS proof"| V["local DNSSEC verify<br/>root anchors + clock"]
+  V -->|"verified TXT"| T["TXT selection<br/>one bitcoin: record"]
+  T --> U
+  U -->|"rgb="| R
+  R --> P["policy<br/>network / expiry / endpoints"]
+  P --> O["Resolution<br/>source + uri + rgb + verification"]
+```
+
+| Input shape | Detected as | Network I/O |
+|---|---|---|
+| `bitcoin:...` | BIP 321 URI | none |
+| `rgb:...` | raw RGB invoice | none |
+| optional `₿`, one `@`, no `:` | BIP 353 name | DNS via `ProofSource` |
+| `lightning:`, `lnbc…`, `lno1…`, `lnurl…`, `cashu…`, anything else | unsupported | none |
+| empty, whitespace, too long | invalid | none |
+
+`user@domain` is only BIP 353 in v1. There is no fallback to Lightning Address
+or LNURL; the extension seam is disabled by default.
+
+## Guarantees
+
+- DNSSEC is validated locally against the root anchors. The recursive resolver
+  is transport only; its AD bit is never trusted.
+- Fail closed: a bad proof, a missing record, a broken invoice or a failed
+  policy check is an error, never a degraded success.
+- Unknown optional BIP 321 parameters are preserved in order and never break
+  resolution. Unknown `req-*` parameters are rejected by default.
+- The `rgb=` value is strictly percent-decoded; missing and duplicate `rgb`
+  are handled explicitly.
+- Quota is never returned or inferred: it is not in the invoice string, and the
+  proxy only reports available/full.
+- Library code never logs names, invoices or proofs.
+
+Detailed rules: [`docs/spec/normative-rules.md`](docs/spec/normative-rules.md).
+The `rgb=` parameter proposal: [`docs/spec/rgb-uri-parameter.md`](docs/spec/rgb-uri-parameter.md).
+Sources and pins: [`docs/sources.md`](docs/sources.md).
+
+## Quick start
+
+```rust,no_run
+use std::time::Duration;
+use rgb_name_resolver::{Network, Options, resolve};
+
+# async fn run() -> Result<(), Box<dyn std::error::Error>> {
+let now = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)?
+    .as_secs();
+let mut opts = Options::new(now);
+opts.rgb = opts.rgb.with_network(Network::Mainnet);
+opts.require_rgb = true;
+opts.rgb = opts.rgb.with_min_remaining_life(Duration::from_secs(120));
+
+let resolution = resolve("₿alice@example.com", &opts).await?;
+println!("{:?}", resolution.verification);
+if let Some(rgb) = resolution.rgb {
+    println!("invoice recipient: {}", rgb.recipient_id);
+}
+# Ok(())
+# }
+```
+
+`resolve` detects all three input forms. Use `parse_bip321` or
+`parse_rgb_invoice` when the input is already of one form, and
+`resolve_bip353` for an explicit name. Transport selection is documented in
+[`docs/integration.md`](docs/integration.md).
+
+## Workspace
+
+```text
+crates/rgb-name-resolver-core    detection, BIP 321, RGB extraction, policy
+crates/rgb-name-resolver-dns     BIP 353, DNSSEC proofs, transports
+crates/rgb-name-resolver-record  build/chunk bitcoin:?rgb= TXT records
+crates/rgb-name-resolver         facade and re-exports
+crates/rgb-name-resolver-cli     rgb-resolve binary
+conformance/                     language-neutral JSON vectors
+```
+
+Core has no tokio and no OS I/O. `mock` DNS is test-only and off by default.
+
+## What this library does NOT do
+
+- No payment execution, wallet state, registration, renewal, indexing, name
+  tokens or ownership verification.
+- No quota knowledge or advertisement.
+- No LNURL/Lightning-address/NIP-05 fallback in v1.
+- No language bindings yet (roadmap only).
+
+## Inspiration
+
+rgb-name-resolver takes inspiration from
+[rgb-name-service](https://github.com/gofman8/rgb-name-service) for the idea of
+publishing RGB payment instructions under BIP 353 names and resolving them
+client-side.
+
+This project is independent. It is a client-side library that resolves names
+published by any provider. It does not implement name registration, renewal,
+indexing, name tokens or ownership verification; a verifier extension point is
+reserved so such proofs can be added later without breaking the API.

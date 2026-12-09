@@ -1,0 +1,19 @@
+[package]
+name = "rgb-name-resolver-core"
+description = "Core types, detection, BIP 321 parsing and RGB invoice policy for rgb-name-resolver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+rgb-invoicing.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest = "1.6"
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "rgb-name-resolver-record"
+description = "Build and chunk bitcoin:?rgb= BIP 353 TXT records for rgb-name-resolver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+rgb-name-resolver-core.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
