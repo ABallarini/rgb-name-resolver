@@ -10,3 +10,5 @@ All notable changes to this project are documented here. The format follows
 
 - Workspace scaffold: `rgb-name-resolver`, `-core`, `-dns`, `-record`,
   `-cli`, the `rgb-resolve` binary, shared lints, CI and documentation.
+- C ABI (`rgb-name-resolver-ffi`) and Python `ctypes` bindings under
+  `bindings/`.

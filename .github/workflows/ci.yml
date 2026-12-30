@@ -75,3 +75,26 @@ jobs:
         working-directory: fuzz
         env:
           RUSTUP_TOOLCHAIN: nightly
+
+  bindings:
+    name: C/Python bindings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          cache: true
+      - run: cargo build -p rgb-name-resolver-ffi --release
+      - name: C smoke test
+        run: |
+          gcc bindings/c/test.c -I bindings/c \
+            -L target/release -lrgb_name_resolver_ffi \
+            -Wl,-rpath,"$PWD/target/release" \
+            -o /tmp/rgb-name-resolver-c-test
+          /tmp/rgb-name-resolver-c-test
+      - name: Python smoke test
+        env:
+          RGB_NAME_RESOLVER_LIB: ${{ github.workspace }}/target/release/librgb_name_resolver_ffi.so
+          PYTHONPATH: bindings/python
+        run: python3 -m unittest discover -s bindings/python/tests -v

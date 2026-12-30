@@ -82,6 +82,26 @@ if let Some(rgb) = resolution.rgb {
 `resolve_bip353` for an explicit name. Transport selection is documented in
 [`docs/integration.md`](docs/integration.md).
 
+## Bindings
+
+The Rust API is the source of truth. A C ABI (`cdylib`/`staticlib`) and a
+Python `ctypes` wrapper live under [`bindings/`](bindings/):
+
+```sh
+cargo build -p rgb-name-resolver-ffi --release
+gcc bindings/c/test.c -I bindings/c -L target/release \
+  -lrgb_name_resolver_ffi -Wl,-rpath,"$PWD/target/release" \
+  -o /tmp/rgb-name-resolver-c-test
+/tmp/rgb-name-resolver-c-test
+
+RGB_NAME_RESOLVER_LIB="$PWD/target/release/librgb_name_resolver_ffi.so" \
+PYTHONPATH=bindings/python \
+python3 -m unittest discover -s bindings/python/tests
+```
+
+The C ABI exchanges JSON and returns an owned string; free it with
+`rgb_name_resolver_string_free`. See [`bindings/README.md`](bindings/README.md).
+
 ## Workspace
 
 ```text
@@ -90,6 +110,8 @@ crates/rgb-name-resolver-dns     BIP 353, DNSSEC proofs, transports
 crates/rgb-name-resolver-record  build/chunk bitcoin:?rgb= TXT records
 crates/rgb-name-resolver         facade and re-exports
 crates/rgb-name-resolver-cli     rgb-resolve binary
+crates/rgb-name-resolver-ffi     C ABI library and JSON boundary
+bindings/                        C header/test and Python ctypes wrapper
 conformance/                     language-neutral JSON vectors
 ```
 

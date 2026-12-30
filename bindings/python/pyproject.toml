@@ -1,0 +1,9 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rgb-name-resolver"
+version = "0.1.0"
+description = "Python binding for the RGB name resolver C ABI"
+requires-python = ">=3.9"

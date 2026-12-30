@@ -5,6 +5,7 @@ members = [
   "crates/rgb-name-resolver-record",
   "crates/rgb-name-resolver",
   "crates/rgb-name-resolver-cli",
+  "crates/rgb-name-resolver-ffi",
 ]
 resolver = "2"
 
@@ -19,6 +20,7 @@ authors = ["ABallarini"]
 rgb-name-resolver-core = { version = "0.1.0", path = "crates/rgb-name-resolver-core" }
 rgb-name-resolver-dns = { version = "0.1.0", path = "crates/rgb-name-resolver-dns" }
 rgb-name-resolver-record = { version = "0.1.0", path = "crates/rgb-name-resolver-record" }
+rgb-name-resolver = { version = "0.1.0", path = "crates/rgb-name-resolver" }
 rgb-invoicing = { version = "=0.11.2-rc.2", default-features = false }
 dnssec-prover = { version = "=0.6.11", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
