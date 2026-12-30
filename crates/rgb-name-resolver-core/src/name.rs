@@ -1,4 +1,4 @@
-use rgb_name_resolver_core::{DnsName, Error};
+use crate::{DnsName, Error};
 
 /// A name parsed into its public form and DNS name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,9 +48,6 @@ pub fn parse_name(input: &str) -> Result<ParsedName, Error> {
     );
     if dns.len() > 255 {
         return Err(Error::InvalidName("DNS name longer than 255 bytes".into()));
-    }
-    if dnssec_prover::rr::Name::try_from(dns.as_str()).is_err() {
-        return Err(Error::InvalidName("not a valid DNS name".into()));
     }
     Ok(ParsedName {
         name: input.to_owned(),

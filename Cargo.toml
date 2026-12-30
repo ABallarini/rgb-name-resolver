@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "crates/rgb-name-resolver-core",
-  "crates/rgb-name-resolver-dns",
   "crates/rgb-name-resolver-record",
   "crates/rgb-name-resolver",
   "crates/rgb-name-resolver-cli",
@@ -18,18 +17,15 @@ authors = ["ABallarini"]
 
 [workspace.dependencies]
 rgb-name-resolver-core = { version = "0.1.0", path = "crates/rgb-name-resolver-core" }
-rgb-name-resolver-dns = { version = "0.1.0", path = "crates/rgb-name-resolver-dns" }
 rgb-name-resolver-record = { version = "0.1.0", path = "crates/rgb-name-resolver-record" }
 rgb-name-resolver = { version = "0.1.0", path = "crates/rgb-name-resolver" }
 bitcoin-payment-instructions = { git = "https://git.rust-bitcoin.org/ABallarini/bitcoin-payment-instructions", branch = "feat/rgb-bip321", default-features = false }
 rgb-invoicing = { version = "=0.11.2-rc.2", default-features = false }
-dnssec-prover = { version = "=0.6.11", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.43", default-features = false }
 clap = { version = "4.5", features = ["derive"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

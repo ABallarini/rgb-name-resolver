@@ -42,7 +42,7 @@ fn detection_vectors() {
 fn name_vectors() {
     for case in vectors()["names"].as_array().expect("names array") {
         let input = case["input"].as_str().expect("input");
-        match rgb_name_resolver_dns::parse_name(input) {
+        match rgb_name_resolver_core::parse_name(input) {
             Ok(parsed) => assert_eq!(
                 parsed.dns_name.as_str(),
                 case["dns_name"].as_str().expect("dns_name"),

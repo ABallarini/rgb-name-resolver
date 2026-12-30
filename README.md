@@ -15,10 +15,9 @@ flowchart LR
   IN["input string"] --> DET{"detect()"}
   DET -->|"bitcoin:"| U["BIP 321 URI parser<br/>core"]
   DET -->|"rgb:"| R["RGB invoice parser<br/>core"]
-  DET -->|"user@domain"| D["BIP 353 resolution<br/>dns"]
-  D -->|"DNS proof"| V["local DNSSEC verify<br/>root anchors + clock"]
-  V -->|"verified TXT"| T["TXT selection<br/>one bitcoin: record"]
-  T --> U
+  DET -->|"user@domain"| D["BIP 353 resolution<br/>bitcoin-payment-instructions"]
+  D -->|"DNS / DoH"| V["DNSSEC verify + TXT selection<br/>bitcoin-payment-instructions"]
+  V -->|"verified bitcoin: record"| U
   U -->|"rgb="| R
   R --> P["policy<br/>network / expiry / endpoints"]
   P --> O["Resolution<br/>source + uri + rgb + verification"]
@@ -28,7 +27,7 @@ flowchart LR
 |---|---|---|
 | `bitcoin:...` | BIP 321 URI | none |
 | `rgb:...` | raw RGB invoice | none |
-| optional `₿`, one `@`, no `:` | BIP 353 name | DNS via `ProofSource` |
+| optional `₿`, one `@`, no `:` | BIP 353 name | DNS via `bitcoin-payment-instructions` |
 | `lightning:`, `lnbc…`, `lno1…`, `lnurl…`, `cashu…`, anything else | unsupported | none |
 | empty, whitespace, too long | invalid | none |
 
@@ -37,8 +36,8 @@ or LNURL; the extension seam is disabled by default.
 
 ## Guarantees
 
-- DNSSEC is validated locally against the root anchors. The recursive resolver
-  is transport only; its AD bit is never trusted.
+- DNSSEC is validated locally by `bitcoin-payment-instructions`. The recursive
+  resolver is transport only; its AD bit is never trusted.
 - Fail closed: a bad proof, a missing record, a broken invoice or a failed
   policy check is an error, never a degraded success.
 - Unknown optional BIP 321 parameters are preserved in order and never break
@@ -105,8 +104,7 @@ The C ABI exchanges JSON and returns an owned string; free it with
 ## Workspace
 
 ```text
-crates/rgb-name-resolver-core    detection, BIP 321, RGB extraction, policy
-crates/rgb-name-resolver-dns     BIP 353, DNSSEC proofs, transports
+crates/rgb-name-resolver-core    detection, names, BIP 321 adapter, RGB policy
 crates/rgb-name-resolver-record  build/chunk bitcoin:?rgb= TXT records
 crates/rgb-name-resolver         facade and re-exports
 crates/rgb-name-resolver-cli     rgb-resolve binary
@@ -115,7 +113,9 @@ bindings/                        C header/test and Python ctypes wrapper
 conformance/                     language-neutral JSON vectors
 ```
 
-Core has no tokio and no OS I/O. `mock` DNS is test-only and off by default.
+Core has no tokio and no OS I/O. DNS/DoH resolution and proof verification live
+in `bitcoin-payment-instructions`. `mock` is local, test-only and off by
+default.
 
 ## What this library does NOT do
 
