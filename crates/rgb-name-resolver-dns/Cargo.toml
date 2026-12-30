@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 rgb-name-resolver-core.workspace = true
+bitcoin-payment-instructions = { workspace = true, features = ["std"] }
 dnssec-prover = { workspace = true, features = ["validation", "std", "tokio"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "time", "rt"] }

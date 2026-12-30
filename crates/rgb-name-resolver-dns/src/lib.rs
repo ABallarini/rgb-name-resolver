@@ -10,7 +10,6 @@ mod name;
 mod proof;
 mod resolver;
 mod source;
-mod txt;
 
 pub use clock::{FixedClock, SystemClock};
 pub use name::{ParsedName, parse_name};

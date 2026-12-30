@@ -245,6 +245,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitcoin-payment-instructions"
+version = "0.9.0-rc1"
+source = "git+https://git.rust-bitcoin.org/ABallarini/bitcoin-payment-instructions?branch=feat/rgb-bip321#b40983fe0508d4bf04adfdcfae370646c3757870"
+dependencies = [
+ "bitcoin",
+ "dnssec-prover",
+ "getrandom 0.3.4",
+ "lightning",
+ "lightning-invoice",
+]
+
+[[package]]
 name = "bitcoin-units"
 version = "0.1.102"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -376,6 +388,12 @@ dependencies = [
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "chacha20-poly1305"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d5409fc33bb912163cb13265153fe1a51dc25337a3ea1e94404a968e3bc3010"
 
 [[package]]
 name = "clap"
@@ -704,6 +722,12 @@ dependencies = [
  "crunchy",
  "zerocopy",
 ]
+
+[[package]]
+name = "hashbrown"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43a3c133739dddd0d2990f9a4bdf8eb4b21ef50e4851ca85ab661199821d510e"
 
 [[package]]
 name = "hashbrown"
@@ -1048,6 +1072,61 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
+name = "lightning"
+version = "0.3.0-rc5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e996938d5e30e086c8ab33a37e2bb67166a657e45b9d2a828bbe50fb6a909f19"
+dependencies = [
+ "bech32",
+ "bitcoin",
+ "chacha20-poly1305",
+ "dnssec-prover",
+ "hashbrown 0.13.2",
+ "libm",
+ "lightning-invoice",
+ "lightning-macros",
+ "lightning-types",
+ "possiblyrandom",
+]
+
+[[package]]
+name = "lightning-invoice"
+version = "0.35.0-rc5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c52f9fb3b25f328b856120e6faad83066a65b0fea31f2d2852b3bf208bb205"
+dependencies = [
+ "bech32",
+ "bitcoin",
+ "lightning-types",
+]
+
+[[package]]
+name = "lightning-macros"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4c717494cdc2c8bb85bee7113031248f5f6c64f8802b33c1c9e2d98e594aa71"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "lightning-types"
+version = "0.4.0-rc5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88d32e6e6bbe74ac17643482031a9ec2eee864d22236b6da0eb2fb66fdaecbc7"
+dependencies = [
+ "bitcoin",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1153,6 +1232,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "possiblyrandom"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c564dbf654befd49035528299f1208a40508f6e07efb11c163444e304e4484f"
+dependencies = [
+ "getrandom 0.2.17",
 ]
 
 [[package]]
@@ -1577,6 +1665,7 @@ dependencies = [
 name = "rgb-name-resolver-core"
 version = "0.1.0"
 dependencies = [
+ "bitcoin-payment-instructions",
  "proptest",
  "rgb-invoicing",
  "serde",
@@ -1587,6 +1676,7 @@ dependencies = [
 name = "rgb-name-resolver-dns"
 version = "0.1.0"
 dependencies = [
+ "bitcoin-payment-instructions",
  "dnssec-prover",
  "hex",
  "reqwest",

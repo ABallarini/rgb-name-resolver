@@ -1,8 +1,6 @@
-use dnssec_prover::rr::{Name, RR};
-use dnssec_prover::{ser, validation};
+use bitcoin_payment_instructions::verify_proof_with_ttl;
+use dnssec_prover::rr::Name;
 use rgb_name_resolver_core::{Clock, DnsName, Error};
-
-use crate::txt::select_bitcoin_record;
 
 /// A record accepted after local DNSSEC verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,7 +11,7 @@ pub struct VerifiedRecord {
     pub proof: Vec<u8>,
 }
 
-/// Verify proof bytes, enforce the signature window, and select the TXT record.
+/// Verify proof bytes with the shared parser and enforce local cache policy.
 pub fn verify(
     proof: &[u8],
     dns_name: &DnsName,
@@ -22,70 +20,38 @@ pub fn verify(
     ttl_cap: u32,
     ttl_hint: Option<u32>,
 ) -> Result<VerifiedRecord, Error> {
-    let rrs =
-        ser::parse_rr_stream(proof).map_err(|()| Error::DnssecFailed("malformed proof".into()))?;
-    for rr in &rrs {
-        match rr {
-            RR::RRSig(sig) if sig.alg == 5 || sig.alg == 7 => {
-                return Err(Error::DnssecFailed(
-                    "SHA-1 signatures are not accepted".into(),
-                ));
-            }
-            RR::DnsKey(key) if matches!(key.alg, 5 | 7 | 8 | 10) => {
-                let bits = rsa_bits(&key.pubkey)
-                    .ok_or_else(|| Error::DnssecFailed("malformed RSA DNSKEY".into()))?;
-                if bits < 1024 {
-                    return Err(Error::DnssecFailed(
-                        "RSA keys shorter than 1024 bits are not accepted".into(),
-                    ));
-                }
-            }
-            _ => {}
-        }
-    }
-    let stream = validation::verify_rr_stream(&rrs)
-        .map_err(|_| Error::DnssecFailed("invalid DNSSEC chain".into()))?;
-    let now = clock.now_unix();
-    if now < stream.valid_from {
-        return Err(Error::DnssecFailed("proof is not yet valid".into()));
-    }
-    if now > stream.expires {
-        return Err(Error::DnssecFailed("proof has expired".into()));
-    }
     let name = Name::try_from(dns_name.as_str())
         .map_err(|_| Error::DnssecFailed("invalid DNS name".into()))?;
-    let records = stream.resolve_name(&name);
-    if records.is_empty() {
-        return Err(Error::NoRecord);
+    let now = clock.now_unix();
+    let verified =
+        verify_proof_with_ttl(&name, proof.to_vec(), now, ttl_hint).map_err(map_proof_error)?;
+    if verified.result.len() > max_txt_bytes {
+        return Err(Error::RecordTooLarge {
+            size: verified.result.len(),
+            limit: max_txt_bytes,
+        });
     }
-    let record = select_bitcoin_record(&records, max_txt_bytes)?;
-    let ttl = stream
-        .max_cache_ttl
-        .min(ttl_hint.unwrap_or(u32::MAX))
+    let ttl = verified
+        .signed_ttl
+        .min(verified.resolver_ttl.unwrap_or(u32::MAX))
         .min(ttl_cap);
     if ttl == 0 {
         return Err(Error::DnssecFailed("no cache TTL".into()));
     }
     Ok(VerifiedRecord {
-        record,
+        record: verified.result,
         ttl,
-        valid_until: stream.expires.min(now.saturating_add(u64::from(ttl))),
-        proof: proof.to_vec(),
+        valid_until: verified.expires.min(now.saturating_add(u64::from(ttl))),
+        proof: verified.proof,
     })
 }
 
-/// RSA modulus size in bits from a DNSKEY public key (RFC 3110 encoding).
-fn rsa_bits(pubkey: &[u8]) -> Option<usize> {
-    let (exponent_len, header_len): (usize, usize) = match pubkey.first()? {
-        0 => {
-            let len = pubkey.get(1..3)?;
-            (usize::from(u16::from_be_bytes([len[0], len[1]])), 3)
-        }
-        first => (usize::from(*first), 1),
-    };
-    let modulus_start = header_len.checked_add(exponent_len)?;
-    if modulus_start >= pubkey.len() {
-        return None;
+fn map_proof_error(err: &'static str) -> Error {
+    if err.contains("Multiple TXT") {
+        Error::MultipleRecords
+    } else if err.contains("No validated TXT") {
+        Error::NoRecord
+    } else {
+        Error::DnssecFailed(err.into())
     }
-    Some((pubkey.len() - modulus_start) * 8)
 }
