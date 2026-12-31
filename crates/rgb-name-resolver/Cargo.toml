@@ -12,17 +12,19 @@ categories = ["cryptography::cryptocurrencies", "network-programming"]
 [dependencies]
 rgb-name-resolver-core.workspace = true
 rgb-name-resolver-record.workspace = true
-rgb-name-resolver-dns = { workspace = true, optional = true }
+bitcoin-payment-instructions = { workspace = true, features = ["std", "http"] }
 serde.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
 
 [features]
 default = ["dns"]
-dns = ["dep:rgb-name-resolver-dns"]
-doh = ["dns", "rgb-name-resolver-dns/doh"]
-mock = ["dns", "rgb-name-resolver-dns/mock"]
+dns = []
+doh = ["dns"]
+mock = ["dns"]
 
 [dev-dependencies]
+hex = "0.4"
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
 

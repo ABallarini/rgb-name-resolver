@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use bitcoin_payment_instructions::{parse_bip321_params, rgb::parse_rgb};
 use rgbinvoice::bitcoin::Address;
 
 use crate::error::Error;
@@ -19,7 +20,7 @@ pub fn parse_bip321(input: &str, opts: &ParseOptions) -> Result<PaymentUri, Erro
     if rest.contains('#') {
         return Err(Error::InvalidUri("fragments are not allowed".into()));
     }
-    let (body, query) = match rest.split_once('?') {
+    let (body, _query) = match rest.split_once('?') {
         Some((body, query)) => (body, Some(query)),
         None => (rest, None),
     };
@@ -30,6 +31,9 @@ pub fn parse_bip321(input: &str, opts: &ParseOptions) -> Result<PaymentUri, Erro
         Some(body.to_owned())
     };
 
+    let parsed_params = parse_bip321_params(uri)
+        .map_err(|_| Error::InvalidUri("invalid BIP 321 parameters".into()))?;
+
     let mut amount_btc = None;
     let mut label = None;
     let mut message = None;
@@ -37,81 +41,73 @@ pub fn parse_bip321(input: &str, opts: &ParseOptions) -> Result<PaymentUri, Erro
     let mut params = Vec::new();
     let mut pop_seen = false;
 
-    if let Some(query) = query {
-        for pair in query.split('&') {
-            if pair.is_empty() {
-                continue;
-            }
-            let (raw_key, raw_value) = match pair.split_once('=') {
-                Some((k, v)) => (k, Some(v)),
-                None => (pair, None),
-            };
-            let key = pct_decode(raw_key)?;
-            if key.is_empty() {
-                return Err(Error::InvalidUri("empty parameter key".into()));
-            }
-            let value = raw_value.map(pct_decode).transpose()?;
-            let lower = key.to_ascii_lowercase();
-            let (base, required) = match lower.strip_prefix("req-") {
-                Some(base) => (base, true),
-                None => (lower.as_str(), false),
-            };
+    for param in parsed_params {
+        let key = param.key;
+        let value = param.value;
+        if key.is_empty() {
+            return Err(Error::InvalidUri("empty parameter key".into()));
+        }
+        let lower = key.to_ascii_lowercase();
+        let (base, required) = match lower.strip_prefix("req-") {
+            Some(base) => (base, true),
+            None => (lower.as_str(), false),
+        };
 
-            match base {
-                "amount" => {
-                    if amount_btc.is_some() {
-                        return Err(Error::InvalidUri("duplicate amount".into()));
-                    }
-                    let v = value
-                        .as_deref()
-                        .ok_or_else(|| Error::InvalidUri("amount without value".into()))?;
-                    if !valid_btc_amount(v) {
-                        return Err(Error::InvalidUri("invalid amount".into()));
-                    }
-                    amount_btc = Some(v.to_owned());
+        match base {
+            "amount" => {
+                if amount_btc.is_some() {
+                    return Err(Error::InvalidUri("duplicate amount".into()));
                 }
-                "label" => {
-                    if label.is_some() {
-                        return Err(Error::InvalidUri("duplicate label".into()));
-                    }
-                    let v = value
-                        .as_deref()
-                        .ok_or_else(|| Error::InvalidUri("label without value".into()))?;
-                    label = Some(v.to_owned());
+                let v = value
+                    .as_deref()
+                    .ok_or_else(|| Error::InvalidUri("amount without value".into()))?;
+                if !valid_btc_amount(v) {
+                    return Err(Error::InvalidUri("invalid amount".into()));
                 }
-                "message" => {
-                    if message.is_some() {
-                        return Err(Error::InvalidUri("duplicate message".into()));
-                    }
-                    let v = value
-                        .as_deref()
-                        .ok_or_else(|| Error::InvalidUri("message without value".into()))?;
-                    message = Some(v.to_owned());
+                amount_btc = Some(v.to_owned());
+            }
+            "label" => {
+                if label.is_some() {
+                    return Err(Error::InvalidUri("duplicate label".into()));
                 }
-                "rgb" => {
-                    if rgb.is_some() {
-                        return Err(Error::DuplicateRgbParam);
-                    }
-                    let v = value
-                        .as_deref()
-                        .ok_or_else(|| Error::InvalidUri("rgb without value".into()))?;
-                    rgb = Some(v.to_owned());
+                let v = value
+                    .as_deref()
+                    .ok_or_else(|| Error::InvalidUri("label without value".into()))?;
+                label = Some(v.to_owned());
+            }
+            "message" => {
+                if message.is_some() {
+                    return Err(Error::InvalidUri("duplicate message".into()));
                 }
-                "pop" => {
-                    if required && !opts.allow_unknown_required {
-                        return Err(Error::UnsupportedRequiredParam(key));
-                    }
-                    if pop_seen {
-                        return Err(Error::InvalidUri("duplicate pop".into()));
-                    }
-                    pop_seen = true;
-                    params.push(UriParam { key, value });
+                let v = value
+                    .as_deref()
+                    .ok_or_else(|| Error::InvalidUri("message without value".into()))?;
+                message = Some(v.to_owned());
+            }
+            "rgb" => {
+                if rgb.is_some() {
+                    return Err(Error::DuplicateRgbParam);
                 }
-                _ if required && !opts.allow_unknown_required && !is_known_payment_key(base) => {
+                let v = value
+                    .as_deref()
+                    .ok_or_else(|| Error::InvalidUri("rgb without value".into()))?;
+                parse_rgb(v).map_err(|err| Error::InvalidRgbInvoice(err.into()))?;
+                rgb = Some(v.to_owned());
+            }
+            "pop" => {
+                if required && !opts.allow_unknown_required {
                     return Err(Error::UnsupportedRequiredParam(key));
                 }
-                _ => params.push(UriParam { key, value }),
+                if pop_seen {
+                    return Err(Error::InvalidUri("duplicate pop".into()));
+                }
+                pop_seen = true;
+                params.push(UriParam { key, value });
             }
+            _ if required && !opts.allow_unknown_required && !is_known_payment_key(base) => {
+                return Err(Error::UnsupportedRequiredParam(key));
+            }
+            _ => params.push(UriParam { key, value }),
         }
     }
 
@@ -155,31 +151,6 @@ fn valid_btc_amount(value: &str) -> bool {
                 && frac.bytes().all(|b| b.is_ascii_digit())
         }
     }
-}
-
-/// Strict RFC 3986 percent-decoding. `+` is a literal plus.
-pub(crate) fn pct_decode(input: &str) -> Result<String, Error> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = bytes
-                .get(i + 1)
-                .and_then(|b| (*b as char).to_digit(16))
-                .ok_or_else(|| Error::InvalidUri("bad percent escape".into()))?;
-            let lo = bytes
-                .get(i + 2)
-                .and_then(|b| (*b as char).to_digit(16))
-                .ok_or_else(|| Error::InvalidUri("bad percent escape".into()))?;
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| Error::InvalidUri("invalid UTF-8 escape".into()))
 }
 
 #[cfg(test)]

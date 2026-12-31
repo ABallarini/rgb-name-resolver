@@ -3,8 +3,8 @@
 //! Client-side resolver for RGB payment instructions.
 //!
 //! One input string is detected and resolved through a BIP 353 name, a BIP 321
-//! URI or a raw RGB invoice. DNSSEC proofs are validated locally; unknown
-//! BIP 321 parameters are preserved; quota is never returned.
+//! URI or a raw RGB invoice. DNSSEC proofs and BIP 321/RGB parsing are delegated
+//! to `bitcoin-payment-instructions`; this crate adds the RGB policy layer.
 //!
 //! Inspired by [rgb-name-service](https://github.com/gofman8/rgb-name-service)
 //! for the idea of publishing RGB payment instructions under BIP 353 names and
@@ -15,22 +15,36 @@
 //! reserved for such proofs.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
+
+#[cfg(feature = "dns")]
+use bitcoin_payment_instructions::hrn_resolution::{
+    HrnResolution, HrnResolutionWithMetadata, HrnResolverWithMetadataAt, HumanReadableName,
+};
+#[cfg(feature = "dns")]
+use bitcoin_payment_instructions::dns_resolver::DNSHrnResolver;
+#[cfg(all(feature = "dns", feature = "doh"))]
+use bitcoin_payment_instructions::http_resolver::HTTPHrnResolver;
 
 pub use rgb_name_resolver_core::{
     Assignment, Clock, Detected, DnsName, Encryption, Error, Network, Options, ParseOptions,
-    PaymentUri, Proof, ProofSource, RecordContext, RecordVerifier, Resolution, RgbInvoiceInfo,
-    RgbPolicy, Source, SourceError, UriParam, VerificationLevel, VerifyError, Warning, detect,
-    parse_bip321, parse_rgb_invoice,
+    ParsedName, PaymentUri, Proof, ProofSource, RecordContext, RecordVerifier, Resolution,
+    RgbInvoiceInfo, RgbPolicy, Source, SourceError, UriParam, VerificationLevel, VerifyError,
+    Warning, detect, parse_bip321, parse_name, parse_rgb_invoice,
 };
+
+#[cfg(feature = "mock")]
+pub mod mock;
+#[cfg(feature = "mock")]
+pub use mock::{FixedClock, MockAnswer, MockResolution, MockResolver, MockSource};
 
 /// Transport configuration for the facade's convenience functions.
 #[derive(Debug, Clone)]
 pub struct ResolverConfig {
     /// Recursive resolver used as transport only.
     pub resolver: SocketAddr,
-    /// Optional DoH endpoint (requires the `doh` feature).
+    /// Optional DoH endpoint (requires the `doh` feature). The endpoint must be
+    /// a base URL ending in `dns=`, as expected by `HTTPHrnResolver`.
     pub doh_endpoint: Option<String>,
     pub timeout: Duration,
     pub max_txt_bytes: usize,
@@ -59,12 +73,20 @@ pub async fn resolve(input: &str, opts: &Options) -> Result<Resolution, Error> {
 
 /// Detect and resolve one input with an explicit transport.
 pub async fn resolve_with_config(
-    input: &str,
-    opts: &Options,
-    config: &ResolverConfig,
+    input: &str, opts: &Options, config: &ResolverConfig,
 ) -> Result<Resolution, Error> {
     match detect(input) {
-        Detected::Bip353 { name } => resolve_bip353_with_config(&name, opts, config).await,
+        Detected::Bip353 { name } => {
+            #[cfg(feature = "dns")]
+            {
+                resolve_bip353_with_config(&name, opts, config).await
+            }
+            #[cfg(not(feature = "dns"))]
+            {
+                let _ = (name, opts, config);
+                Err(Error::UnsupportedInput)
+            }
+        }
         Detected::Bip321Uri => resolve_bip321(input, opts),
         Detected::RgbInvoice => resolve_raw(input, opts),
         Detected::Unsupported => Err(Error::UnsupportedInput),
@@ -81,42 +103,126 @@ pub async fn resolve_bip353(name: &str, opts: &Options) -> Result<Resolution, Er
 /// Resolve a BIP 353 name with an explicit transport.
 #[cfg(feature = "dns")]
 pub async fn resolve_bip353_with_config(
-    name: &str,
+    name: &str, opts: &Options, config: &ResolverConfig,
+) -> Result<Resolution, Error> {
+    let parsed = parse_name(name)?;
+    let hrn = HumanReadableName::from_encoded(parsed.name.trim())
+        .map_err(|()| Error::InvalidName("not a valid BIP 353 name".into()))?;
+    let now = system_now()?;
+    let resolved = if let Some(endpoint) = &config.doh_endpoint {
+        #[cfg(feature = "doh")]
+        {
+            let resolver = HTTPHrnResolver::new().with_endpoints(vec![endpoint.clone()]);
+            resolve_hrn_at(&resolver, &hrn, now, config.timeout).await?
+        }
+        #[cfg(not(feature = "doh"))]
+        {
+            let _ = endpoint;
+            return Err(Error::UnsupportedInput);
+        }
+    } else {
+        let resolver = DNSHrnResolver(config.resolver);
+        resolve_hrn_at(&resolver, &hrn, now, config.timeout).await?
+    };
+    resolve_bip353_answer(parsed, resolved, opts, config, now)
+}
+
+#[cfg(feature = "dns")]
+fn system_now() -> Result<u64, Error> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| Error::DnssecFailed("system clock before 1970".into()))
+}
+
+#[cfg(feature = "dns")]
+async fn resolve_hrn_at<H: HrnResolverWithMetadataAt + ?Sized>(
+    resolver: &H,
+    hrn: &HumanReadableName,
+    now: u64,
+    timeout: Duration,
+) -> Result<HrnResolutionWithMetadata, Error> {
+    match tokio::time::timeout(timeout, resolver.resolve_hrn_with_metadata_at(hrn, now)).await {
+        Err(_) => Err(Error::Timeout),
+        Ok(Err(err)) => Err(map_resolver_error(err)),
+        Ok(Ok(resolved)) => Ok(resolved),
+    }
+}
+
+#[cfg(feature = "dns")]
+fn map_resolver_error(err: &'static str) -> Error {
+    if err.contains("Multiple TXT") {
+        Error::MultipleRecords
+    } else if err.contains("No validated TXT") {
+        Error::NoRecord
+    } else if err.contains("DNSSEC")
+        || err.contains("DNS Proof")
+        || err.contains("TXT record")
+        || err.contains("not yet valid")
+        || err.contains("expired")
+    {
+        Error::DnssecFailed(err.into())
+    } else {
+        Error::ResolverUnavailable(err.into())
+    }
+}
+
+#[cfg(feature = "dns")]
+fn resolve_bip353_answer(
+    parsed: ParsedName,
+    resolved: HrnResolutionWithMetadata,
     opts: &Options,
     config: &ResolverConfig,
+    now: u64,
 ) -> Result<Resolution, Error> {
-    let source = make_source(config)?;
-    let resolver = rgb_name_resolver_dns::DnsResolver::new(
-        source,
-        Arc::new(rgb_name_resolver_dns::SystemClock),
+    let HrnResolutionWithMetadata {
+        resolution,
+        metadata,
+    } = resolved;
+    let (proof, record) = match resolution {
+        HrnResolution::DNSSEC { proof, result } => (proof, result),
+        HrnResolution::LNURLPay { .. } => return Err(Error::UnsupportedInput),
+    };
+    if record.len() > config.max_txt_bytes {
+        return Err(Error::RecordTooLarge {
+            size: record.len(),
+            limit: config.max_txt_bytes,
+        });
+    }
+    let metadata = metadata.ok_or_else(|| Error::DnssecFailed("missing DNSSEC metadata".into()))?;
+    let ttl = metadata
+        .signed_ttl
+        .min(metadata.resolver_ttl.unwrap_or(u32::MAX))
+        .min(config.ttl_cap);
+    if ttl == 0 {
+        return Err(Error::DnssecFailed("no cache TTL".into()));
+    }
+    let valid_until = metadata.expires.min(now.saturating_add(u64::from(ttl)));
+    resolve_parsed_record(
+        parsed,
+        &record,
+        ttl,
+        valid_until,
+        proof.unwrap_or_default(),
+        opts,
+        config.margin,
     )
-    .with_limits(config.max_txt_bytes, config.ttl_cap);
-    resolve_bip353_with_dns(name, opts, &resolver, config.margin).await
 }
 
-/// Resolve with a caller-provided DNS resolver (useful for mock/test sources).
-#[cfg(feature = "dns")]
-pub async fn resolve_bip353_with_dns(
-    name: &str,
-    opts: &Options,
-    resolver: &rgb_name_resolver_dns::DnsResolver,
-    margin: Duration,
-) -> Result<Resolution, Error> {
-    let answer = resolver.resolve(name).await?;
-    resolve_dns_answer(answer, opts, margin)
-}
-
-#[cfg(feature = "dns")]
-fn resolve_dns_answer(
-    answer: rgb_name_resolver_dns::DnsAnswer,
+fn resolve_parsed_record(
+    parsed: ParsedName,
+    record: &str,
+    ttl: u32,
+    valid_until: u64,
+    evidence: Vec<u8>,
     opts: &Options,
     margin: Duration,
 ) -> Result<Resolution, Error> {
-    let uri = parse_bip321(&answer.record, &opts.parse)?;
+    let uri = parse_bip321(record, &opts.parse)?;
     let mut warnings = Vec::new();
     let rgb = match uri.rgb.as_deref() {
         Some(value) => {
-            let policy = policy_with_ttl(&opts.rgb, answer.ttl, margin);
+            let policy = policy_with_ttl(&opts.rgb, ttl, margin);
             let info = parse_rgb_invoice(value, &policy)?;
             if info.transport_endpoints.len() > 1 {
                 warnings.push(Warning::MultipleTransportEndpoints {
@@ -137,15 +243,15 @@ fn resolve_dns_answer(
     }
     Ok(Resolution {
         source: Source::Bip353 {
-            name: answer.name,
-            dns_name: answer.dns_name.to_string(),
+            name: parsed.name,
+            dns_name: parsed.dns_name.to_string(),
         },
         uri: Some(uri),
         rgb,
         verification,
-        ttl: Some(Duration::from_secs(u64::from(answer.ttl))),
-        valid_until: Some(answer.valid_until),
-        evidence: Some(answer.evidence),
+        ttl: Some(Duration::from_secs(u64::from(ttl))),
+        valid_until: Some(valid_until),
+        evidence: Some(evidence),
         warnings,
     })
 }
@@ -155,11 +261,19 @@ fn resolve_dns_answer(
 pub async fn resolve_bip353_with_mock(
     name: &str,
     opts: &Options,
-    resolver: &rgb_name_resolver_dns::MockResolver,
+    resolver: &MockResolver,
     margin: Duration,
 ) -> Result<Resolution, Error> {
-    let answer = resolver.resolve(name).await?;
-    resolve_dns_answer(answer, opts, margin)
+    let answer = resolver.resolve(name)?;
+    resolve_parsed_record(
+        answer.parsed,
+        &answer.record,
+        answer.ttl,
+        answer.valid_until,
+        Vec::new(),
+        opts,
+        margin,
+    )
 }
 
 fn resolve_bip321(input: &str, opts: &Options) -> Result<Resolution, Error> {
@@ -227,25 +341,6 @@ fn policy_with_ttl(base: &RgbPolicy, ttl: u32, margin: Duration) -> RgbPolicy {
     let required = Duration::from_secs(u64::from(ttl)).saturating_add(margin);
     policy.min_remaining_life = policy.min_remaining_life.max(required);
     policy
-}
-
-#[cfg(feature = "dns")]
-fn make_source(config: &ResolverConfig) -> Result<Arc<dyn ProofSource>, Error> {
-    #[cfg(feature = "doh")]
-    if let Some(endpoint) = &config.doh_endpoint {
-        return Ok(Arc::new(rgb_name_resolver_dns::DohSource::new(
-            endpoint.clone(),
-            config.timeout,
-        )?));
-    }
-    #[cfg(not(feature = "doh"))]
-    if config.doh_endpoint.is_some() {
-        return Err(Error::UnsupportedInput);
-    }
-    Ok(Arc::new(rgb_name_resolver_dns::DnssecSource::new(
-        config.resolver,
-        config.timeout,
-    )))
 }
 
 /// Re-export of the detection helper.
@@ -327,20 +422,20 @@ mod tests {
     #[tokio::test]
     async fn resolves_bip353_through_the_mock_source() {
         let record = rgb_name_resolver_record::build_txt_record(INVOICE).unwrap();
-        let mock = std::sync::Arc::new(rgb_name_resolver_dns::MockSource::new());
+        let mock = std::sync::Arc::new(MockSource::new());
         let dns_name = DnsName::new("alice.user._bitcoin-payment.example.com.");
         mock.insert(
             &dns_name,
-            rgb_name_resolver_dns::MockAnswer {
+            MockAnswer {
                 record: record.uri.clone(),
                 valid_from: 1,
                 expires: 1_796_735_817,
                 ttl: 30,
             },
         );
-        let resolver = rgb_name_resolver_dns::MockResolver::new(
+        let resolver = MockResolver::new(
             mock,
-            std::sync::Arc::new(rgb_name_resolver_dns::FixedClock(1_700_000_000)),
+            std::sync::Arc::new(FixedClock(1_700_000_000)),
         );
         let resolution = resolve_bip353_with_mock(
             "alice@example.com",
@@ -359,20 +454,20 @@ mod tests {
     #[cfg(feature = "mock")]
     #[tokio::test]
     async fn bip353_without_rgb_is_allowed_unless_required() {
-        let mock = std::sync::Arc::new(rgb_name_resolver_dns::MockSource::new());
+        let mock = std::sync::Arc::new(MockSource::new());
         let dns_name = DnsName::new("alice.user._bitcoin-payment.example.com.");
         mock.insert(
             &dns_name,
-            rgb_name_resolver_dns::MockAnswer {
+            MockAnswer {
                 record: "bitcoin:?lno=lno1x".into(),
                 valid_from: 1,
                 expires: 1_796_735_817,
                 ttl: 30,
             },
         );
-        let resolver = rgb_name_resolver_dns::MockResolver::new(
+        let resolver = MockResolver::new(
             mock,
-            std::sync::Arc::new(rgb_name_resolver_dns::FixedClock(1_700_000_000)),
+            std::sync::Arc::new(FixedClock(1_700_000_000)),
         );
         let resolution = resolve_bip353_with_mock(
             "alice@example.com",

@@ -8,12 +8,14 @@
 mod bip321;
 mod detect;
 mod error;
+mod name;
 mod rgb;
 mod types;
 
 pub use bip321::parse_bip321;
 pub use detect::detect;
 pub use error::Error;
+pub use name::{ParsedName, parse_name};
 pub use rgb::parse_rgb_invoice;
 pub use types::{
     Assignment, Clock, Detected, DnsName, Encryption, MAX_INPUT_LEN, Network, NoopRecordVerifier,
